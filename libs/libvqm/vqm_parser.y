@@ -68,7 +68,7 @@ extern int yylex(void);
 %token <string> TOKEN_STRING TOKEN_BITSTRING TOKEN_REGULARID TOKEN_ESCAPEDID
 %token <value> TOKEN_INTCONSTANT TOKEN_WYSIWYGID
 %type <string> stringConstant header
-%type <value> bitConstant RValue Concat ConnectionList Connection PinType IdentifierList Identifier TOKEN_CONST_0 TOKEN_CONST_1 TOKEN_WIRE TOKEN_INPUT TOKEN_OUTPUT TOKEN_INOUT
+%type <value> bitConstant RValue Concat ConnectionList Connection PinType IdentifierList Identifier OptionalParameterList ParameterList Parameter TOKEN_CONST_0 TOKEN_CONST_1 TOKEN_WIRE TOKEN_INPUT TOKEN_OUTPUT TOKEN_INOUT
 
 /********************************************************/
 /**** DEFINE START POINT ********************************/
@@ -418,16 +418,18 @@ WysiwygStatement:	TOKEN_WYSIWYGID Identifier '(' ConnectionList ')' ';'
 					}
 				;
 
-ComponentStatement:	TOKEN_REGULARID Identifier '(' ConnectionList ')' ';'
+ComponentStatement:	TOKEN_REGULARID OptionalParameterList Identifier '(' ConnectionList ')' ';'
 					{
                         if(parse_info->pass_type == COUNT_PASS) {
                             //Count number of nodes in first pass
                             parse_info->number_of_nodes++;
                         } else {
-                            t_identifier_pass *ident = (t_identifier_pass *) $2;
-                            t_array_ref *all_connections = (t_array_ref *) $4;
+                            t_array_ref *parameter_list = (t_array_ref *) $2;
+                            t_identifier_pass *ident = (t_identifier_pass *) $3;
+                            t_array_ref *all_connections = (t_array_ref *) $5;
                             char *name;
                             char index[20];
+                            size_t parameter_index;
 
                             if (ident->indexed == T_TRUE)
                             {
@@ -444,12 +446,131 @@ ComponentStatement:	TOKEN_REGULARID Identifier '(' ConnectionList ')' ';'
                             /* Add node to the global node list */
                             add_node($1, name, &all_connections, parse_info);
 
+                            if (parameter_list != NULL)
+                            {
+                                for (parameter_index = 0; parameter_index < parameter_list->array_size; parameter_index++)
+                                {
+                                    t_node_parameter *parameter = (t_node_parameter *) parameter_list->pointer[parameter_index];
+
+                                    if (parameter->type == NODE_PARAMETER_STRING)
+                                    {
+                                        define_instance_parameter(ident, parameter->name, parameter->value.string_value, 0);
+                                    }
+                                    else
+                                    {
+                                        define_instance_parameter(ident, parameter->name, NULL, parameter->value.integer_value);
+                                    }
+
+                                    free(parameter);
+                                }
+
+                                free(parameter_list->pointer);
+                                free(parameter_list);
+                            }
+
                             /* Now free the identifier memory */
                             free(ident->name);
                             free(ident);
                         }
 					}
 					;
+
+OptionalParameterList:	/* Empty */ { $$ = 0; }
+					|	'#' '(' ParameterList ')'
+						{
+                            if(parse_info->pass_type == COUNT_PASS) {
+                                //pass
+                            } else {
+                                $$ = $3;
+                            }
+						}
+					|	'#' '(' ')'
+						{
+                            $$ = 0;
+						}
+					;
+
+ParameterList:		Parameter
+					{
+                        if(parse_info->pass_type == COUNT_PASS) {
+                            //pass
+                        } else {
+                            t_array_ref *param_list = (t_array_ref *) malloc(sizeof(t_array_ref));
+
+                            assert(param_list != NULL);
+
+                            param_list->array_size = 0;
+                            param_list->allocated_size = 0;
+                            param_list->pointer = NULL;
+
+                            param_list->array_size = append_array_element((intptr_t) $1, param_list);
+
+                            $$ = (uintptr_t) param_list;
+                        }
+					}
+				|	ParameterList ',' Parameter
+					{
+                        if(parse_info->pass_type == COUNT_PASS) {
+                            //pass
+                        } else {
+                            t_array_ref *param_list = (t_array_ref *) $1;
+
+                            append_array_element((intptr_t) $3, param_list);
+
+                            $$ = (uintptr_t) param_list;
+                        }
+					}
+				;
+
+Parameter:			'.' TOKEN_REGULARID '(' stringConstant ')'
+					{
+                        if(parse_info->pass_type == COUNT_PASS) {
+                            //pass
+                        } else {
+                            t_node_parameter *parameter = (t_node_parameter *) malloc(sizeof(t_node_parameter));
+
+                            assert(parameter != NULL);
+
+                            parameter->name = $2;
+                            parameter->type = NODE_PARAMETER_STRING;
+                            parameter->value.string_value = $4;
+
+                            $$ = (uintptr_t) parameter;
+                        }
+					}
+				|	'.' TOKEN_REGULARID '(' TOKEN_INTCONSTANT ')'
+					{
+                        if(parse_info->pass_type == COUNT_PASS) {
+                            //pass
+                        } else {
+                            t_node_parameter *parameter = (t_node_parameter *) malloc(sizeof(t_node_parameter));
+
+                            assert(parameter != NULL);
+
+                            parameter->name = $2;
+                            parameter->type = NODE_PARAMETER_INTEGER;
+                            parameter->value.integer_value = $4;
+
+                            $$ = (uintptr_t) parameter;
+                        }
+					}
+				|	'.' TOKEN_REGULARID '(' bitConstant ')'
+					{
+                        if(parse_info->pass_type == COUNT_PASS) {
+                            //pass
+                        } else {
+                            t_node_parameter *parameter = (t_node_parameter *) malloc(sizeof(t_node_parameter));
+
+                            assert(parameter != NULL);
+
+                            parameter->name = $2;
+                            parameter->type = NODE_PARAMETER_INTEGER;
+                            parameter->value.integer_value = $4;
+
+                            $$ = (uintptr_t) parameter;
+                        }
+					}
+				;
 
 DefParamStatement:	TOKEN_DEFPARAM Identifier '.' TOKEN_REGULARID '=' stringConstant ';'
 					{
